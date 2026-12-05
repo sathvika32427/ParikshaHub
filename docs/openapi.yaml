@@ -1,0 +1,206 @@
+openapi: 3.1.0
+info:
+  title: ParikshaHub API
+  version: 1.0.0
+  description: >
+    Complete ParikshaHub API Gateway specification proxying isolated domain services
+    (app-payment, alloc-admit, scan-score, results, notification) and simulators.
+servers:
+  - url: http://localhost:8080
+    description: API Gateway (Docker Compose)
+paths:
+  /health/live:
+    get:
+      summary: Gateway liveness check
+      responses:
+        '200': { description: Service alive }
+  /health/ready:
+    get:
+      summary: Gateway readiness check across all 5 upstream services & simulators
+      responses:
+        '200': { description: All upstream services ready }
+        '503': { description: Degraded upstream }
+  /api/auth/register:
+    post:
+      summary: Register new Candidate account
+      responses:
+        '201': { description: Account created with Bearer JWT }
+  /api/auth/login:
+    post:
+      summary: Email/password sign-in returning Bearer JWT
+      responses:
+        '200': { description: Authenticated }
+  /api/auth/demo-login:
+    post:
+      summary: Development-only role quick sign-in (403 in production)
+      responses:
+        '200': { description: Demo account provisioned with Bearer JWT }
+  /api/auth/me:
+    get:
+      summary: Fetch current authenticated user profile
+      responses:
+        '200': { description: User claims profile }
+  /api/applications:
+    post:
+      summary: Submit/update candidate application, 3 district prefs, accessibility flags, waiver & MinIO photo
+      responses:
+        '201': { description: Application submitted with obligation }
+  /api/applications/me/photo:
+    put:
+      summary: Update candidate photo in MinIO and trigger Priority-1 admit card reissue
+      responses:
+        '200': { description: Photo updated }
+  /api/payments/initiate:
+    post:
+      summary: Idempotently initiate ₹500 exam or ₹100 objection payment attempt
+      responses:
+        '201': { description: Gateway order created }
+  /api/payments/webhook:
+    post:
+      summary: Payment gateway callback webhook (handles delayed & duplicate captures safely)
+      responses:
+        '200': { description: Webhook processed idempotently }
+  /api/payments/reconcile/{attemptId}:
+    post:
+      summary: Poll gateway status and reconcile pending timeout attempt
+      responses:
+        '200': { description: Attempt status reconciled }
+  /api/payments/finance/overview:
+    get:
+      summary: Finance officer summary ledger, anomalies, and refund records
+      responses:
+        '200': { description: Finance ledger }
+  /api/admin/centres:
+    get:
+      summary: List centres and shift capacity occupancy
+      responses:
+        '200': { description: Centres list }
+    post:
+      summary: Create or update examination centre & shifts
+      responses:
+        '201': { description: Centre saved }
+  /api/admin/centres/{centreId}/cancel:
+    post:
+      summary: Cancel centre and reallocate displaced candidates without disturbing unaffected seats
+      responses:
+        '200': { description: Reallocation summary }
+  /api/admin/allocations/run:
+    post:
+      summary: Run deterministic two-pass seat allocation (returns NO_OP_IDENTICAL if unchanged)
+      responses:
+        '200': { description: Allocation run summary }
+  /api/admit-cards/me:
+    get:
+      summary: Fetch candidate admit card status and signed QR token
+      responses:
+        '200': { description: Admit card status }
+  /api/admit-cards/me/pdf:
+    get:
+      summary: Stream generated admit card PDF binary from MinIO
+      responses:
+        '200': { description: PDF binary }
+  /api/admit-cards/verify:
+    get:
+      summary: Public HMAC + DB active version admit card QR verifier
+      responses:
+        '200': { description: Valid active admit card }
+        '404': { description: Invalid or revoked QR }
+  /api/scan/upload/init:
+    post:
+      summary: Initialize resumable scanning hub upload batch deduplicated by checksum
+      responses:
+        '201': { description: Upload session created }
+  /api/scan/upload/chunk:
+    post:
+      summary: Upload OMR sheet chunk to MinIO, quarantine corrupt sheets, enqueue review & scoring
+      responses:
+        '200': { description: Chunk ingested }
+  /api/attendance/batch:
+    post:
+      summary: Sync offline/delayed attendance records and flag OMR sheets marked ABSENT
+      responses:
+        '200': { description: Attendance batch processed }
+  /api/expert/answer-keys:
+    post:
+      summary: Publish provisional/revised/final shift answer key with dropped +1 & multi-correct rules
+      responses:
+        '201': { description: Key published }
+  /api/objections:
+    post:
+      summary: Submit answer key objection
+      responses:
+        '201': { description: Objection created }
+  /api/expert/objections/{id}/resolve:
+    post:
+      summary: Resolve objection UPHELD or REJECTED (UPHELD triggers single idempotent ₹100 refund)
+      responses:
+        '200': { description: Objection resolved }
+  /api/scoring/normalise:
+    post:
+      summary: Compute exact Page 3 z-score normalisation across shifts
+      responses:
+        '200': { description: Normalisation version computed }
+  /api/results/me:
+    get:
+      summary: Clock-gated candidate result & revision history lookup from results_schema + Redis
+      responses:
+        '200': { description: Published candidate result }
+        '403': { description: Before SystemClock publication timestamp }
+  /api/results/merit:
+    get:
+      summary: Public paginated merit list lookup
+      responses:
+        '200': { description: Merit list entries }
+  /api/admin/results/prepare:
+    post:
+      summary: Completeness-gated merit snapshot preparation
+      responses:
+        '201': { description: Draft revision prepared }
+  /api/admin/results/schedule:
+    post:
+      summary: Schedule SystemClock-gated result publication timestamp
+      responses:
+        '200': { description: Publication scheduled }
+  /api/admin/results/publish-check:
+    post:
+      summary: Publish scheduled merit if SystemClock reached announced timestamp
+      responses:
+        '200': { description: Published }
+  /api/admin/results/revise:
+    post:
+      summary: Publish numbered revision & emit WITHDRAWN_REVISION department diffs
+      responses:
+        '200': { description: Revision published }
+  /api/admin/results/delete-and-rebuild:
+    post:
+      summary: Delete derived merit & selection tables and rebuild identically from event_archive
+      responses:
+        '200': { description: Rebuilt from durable event archive }
+  /api/admin/results/trace/{correlationId}:
+    get:
+      summary: Trace all archived domain events matching correlationId
+      responses:
+        '200': { description: Ordered event trace }
+  /api/departments/{departmentId}/selections:
+    get:
+      summary: Department view of active selected and withdrawn revision candidates
+      responses:
+        '200': { description: Department selection projection }
+  /api/admin/clock:
+    get:
+      summary: Read controllable SystemClock state
+      responses:
+        '200': { description: Current clock timestamp }
+    put:
+      summary: Advance, freeze, or reset SystemClock
+      responses:
+        '200': { description: Updated clock timestamp }
+  /sim/admin/faults:
+    get:
+      summary: Read simulator fault injection switches
+      responses:
+        '200': { description: Current fault switch config }
+    put:
+      summary: Toggle payment timeouts, duplicate callbacks, SMS drop rate, or dept webhook outages
+      responses:
+        '200': { description: Updated fault switch config }
